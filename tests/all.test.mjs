@@ -65,3 +65,19 @@ test('suggestions: same day, other day, unsent queue, deload', () => {
   const lat4 = L.planFor(data, 'Day 4')[0]; assert.match(L.suggest(lat4, lat4.name, data.sessions[3], data, []).hint, /different day/);
   const legs = L.planFor(data, 'Day 1')[8]; assert.deepEqual(L.newDraft(data.sessions[0], { ...data, history: [] }, [], T0).entries[8].sets.map(x => x.w), [0,0,0,0]); assert.ok(legs.bodyweight);
 });
+import { GUIDE, LABELS } from '../guide.js';
+import { REGIONS } from '../body.js';
+import { version, stamped } from '../tools/stamp.mjs';
+test('guides are complete, short and use real muscles', () => {
+  // Every exercise and alternative in the Plan tab.
+  const plan = 'Barbell Bench Press|Lat Pulldown|Incline Dumbbell Press|Cable Row|Cable Crossover|Hyperextension|T-Bar Row|Cable Row, Wide Elbows|Cable Lat Pullover|Lying Leg Raises|Barbell Squat|Leg Press|Leg Extension|Leg Curl|Calf Raises|Cable Lateral Raise|Forearm Wrist Curls|Dumbbell Hammer Curl|Dumbbell Shrugs|Cable Ab Crunch|Ab Crunch|Barbell Overhead Press|Dumbbell Curl|Barbell Curl|EZ Bar Skull Crusher|Incline Dumbbell Curl|Incline Cable Curl|Pole Tricep Pushdown|Dumbbell Lateral Raise|EZ Bar Preacher Curl|Cable Face Pull|Incline Barbell Press|Smith Incline Press|Decline Barbell Press|Neck Curls, Up and Down'.split('|');
+  assert.deepEqual(Object.keys(GUIDE).sort(), plan.sort());
+  for (const [name, x] of Object.entries(GUIDE)) {
+    for (const m of [...x.main, ...x.also]) assert.ok(REGIONS.includes(m) && LABELS[m], `${name}: ${m}`);
+    assert.ok(!x.main.some(m => x.also.includes(m)), name);
+    assert.deepEqual([x.how.length, x.no.length, x.tip.length], [4, 3, 2], name);
+    for (const t of [...x.how, ...x.no, ...x.tip]) assert.ok(t.length <= 66, `${name}: ${t}`);
+    assert.ok(x.in && x.out);
+  }
+});
+test('offline version matches the files (run node tools/stamp.mjs)', () => assert.equal(stamped(), version()));

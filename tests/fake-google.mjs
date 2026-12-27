@@ -7,7 +7,8 @@ const A = '10/10/10/10', B = '18/16/14', C = '10/10/10', D = '12/10/8/6';
 const days = {
   'Day 1': [['Barbell Bench Press',LP,A,1,2],['Lat Pulldown',LP,A,1,2],['Incline Dumbbell Press',LP,A,0,2],['Cable Row',AP,B,0,1],['Cable Crossover',LP,'12/12/12',0,1],['Hyperextension',LP,C,0,1,'','Yes','Yes'],['T-Bar Row',AP,B,1,1,'Cable Row, Wide Elbows'],['Cable Lat Pullover',AP,B,0,1],['Lying Leg Raises',LP,A,0,2,'','','Yes']],
   'Day 2': [['Barbell Squat',AP,D,1,2],['Leg Press',LP,A,1,2],['Cable Lateral Raise',AP,'18/16/14/12/10',0,1]],
-  'Day 3': [['Barbell Overhead Press',LP,A,1,2]],
+  'Day 3': [['Barbell Overhead Press',LP,A,1,2],['Dumbbell Curl',AP,'18/16/14/12',0,1,'Barbell Curl'],['Incline Dumbbell Curl',AP,B,0,1,'Incline Cable Curl'],['Dumbbell Lateral Raise',AP,'12/10/8/6/4',1,2,'Cable Lateral Raise'],
+    ['EZ Bar Preacher Curl',LP,C,0,1],['EZ Bar Skull Crusher',AP,D,1,2],['Forearm Wrist Curls',AP,B,0,1],['Cable Face Pull',AP,'12/10/8',0,1],['Pole Tricep Pushdown',LP,C,0,1],['Lying Leg Raises',LP,A,0,2,'','','Yes']],
   'Day 4': [['Lat Pulldown',LP,A,1,2],['Leg Press',AP,'18/16/14/12',0,2]],
 };
 const RPE = [6,7,8,9,9];
@@ -15,7 +16,7 @@ const fmt = s => s.split('/').join(' / ');
 export function makeGoogle() {
   const tabs = { Plan: [[],[],[]], Sessions: Array.from({ length: 9 }, () => []), 'Workout log': Array.from({ length: 7 }, () => []) };
   for (const [day, xs] of Object.entries(days)) xs.forEach(([n,p,r,w,rest,alt='',opt='',bw=''], i) =>
-    tabs.Plan.push([day,'Split',i+1,n,alt,p,w,w?'4 to 6':'',fmt(r),RPE.slice(0,r.split('/').length).join(' / '),rest,rest+1,opt,bw,'']));
+    tabs.Plan.push([day,'Split',i+1,n,alt,p,w,w?'4 to 6':'',fmt(r),RPE.slice(0,r.split('/').length).join(' / '),rest,rest+1,opt,bw,n.endsWith('Curl')&&n.includes('Dumbbell')?'Reps are both arms combined':'']));
   for (let i = 0; i < 24; i++) {
     const id = 'S' + String(i+1).padStart(2,'0');
     tabs.Sessions.push([id, Math.floor(i/4)+1, `Day ${i%4+1}`,'','x',90,'','=F','=F','=F','']);

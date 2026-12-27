@@ -46,7 +46,7 @@ export function suggest(item, name, session, data, queue) {
   if (deload) hint = last ? 'Deload week: about 70% of your last weights.' : 'Deload week: keep it light, about 70% of your max.';
   else if (last && last.sameDay) {
     hint = item.reps.every((t, i) => last.sets[i] && last.sets[i].r >= t)
-      ? 'You hit every rep last time. Try a little more weight.'
+      ? 'You hit every rep last time. Try more weight.'
       : 'Repeat these weights until you hit every rep.';
   } else if (last) hint = 'Weights are from a different day. Adjust as needed.';
   return { weights, hint };

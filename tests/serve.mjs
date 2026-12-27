@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { makeGoogle } from './fake-google.mjs';
 const g = makeGoogle(); g.props.APP_KEY = 'local-test-key';
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', bin: 'application/octet-stream', webmanifest: 'application/manifest+json' };
 createServer(async (q, r) => {
   const path = new URL(q.url, 'http://x').pathname;
   if (q.method === 'POST') { let b = ''; for await (const c of q) b += c; r.setHeader('Content-Type', 'application/json'); r.end(g.post(b)); return; }
