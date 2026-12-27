@@ -1,6 +1,8 @@
 import * as L from './logic.js';
 import { GUIDE, LABELS } from './guide.js';
 import { body } from './body.js';
+import { MOVES, moment, stage } from './moves.js';
+import { solve, along } from './rig.js';
 
 /* ---------- storage ---------- */
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem('gym.' + k)) ?? d; } catch { return d; } };
@@ -8,7 +10,7 @@ const write = (k, v) => localStorage.setItem('gym.' + k, JSON.stringify(v));
 const S = { cfg: read('cfg', null), data: read('data', null), draft: read('draft', null), queue: read('queue', []) };
 const saveDraft = () => write('draft', S.draft);
 let view = S.draft ? 'workout' : 'home';
-let status = '', syncing = false, editing = null, finish = null, pick = null, warn = '', info = null;
+let status = '', syncing = false, editing = null, finish = null, pick = null, warn = '', info = null, lesson = null;
 
 /* ---------- tiny DOM helper (text only, never HTML) ---------- */
 function h(tag, props = {}, ...kids) {
@@ -218,7 +220,7 @@ function workout() {
       h('span', {}, `${d.day} · ${d.at + 1} of ${n}`),
       btn('›', 'round', () => go(d.at + 1), { disabled: d.at === n - 1, 'aria-label': 'Next exercise' })),
     h('div', { class: 'bar' }, d.entries.map((x, i) => h('i', { class: L.isFinished(x) ? 'full' : i === d.at ? 'now' : '' }))),
-    h('div', { class: 'title' }, h('h1', { class: 'fit' }, e.name), btn('i', 'info', () => openInfo(e.name), { 'aria-label': `How to do ${e.name}` })),
+    h('div', { class: 'title' }, h('h1', { class: 'fit' }, e.name), btn('', 'info play', () => openLesson(e.name), { 'aria-label': `Tutorial for ${e.name}` }), btn('i', 'info', () => openInfo(e.name), { 'aria-label': `How to do ${e.name}` })),
     h('p', { class: 'sub line' }, (e.item.prog.startsWith('Asc') ? 'Fewer reps, more weight each set' : 'Same reps, more weight each set') + (e.item.note.startsWith('Reps are both') ? ' · count both arms' : '')),
     e.hint && h('p', { class: 'hint line' }, e.hint),
     e.item.warmups > 0 && h('label', { class: 'warm' }, h('input', { type: 'checkbox', checked: e.warm, onchange: ev => { e.warm = ev.target.checked; saveDraft(); } }), `Warm-up: ${e.item.warmups} set of ${e.item.warmReps} reps`),
@@ -274,7 +276,7 @@ function infoScreen() {
   body().then(v => {
     if (!figure.isConnected) return;
     v.canvas.setAttribute('role', 'img'); v.canvas.setAttribute('aria-label', `Body showing ${x.main.map(m => LABELS[m]).join(', ')}`);
-    figure.replaceChildren(v.canvas); v.show(x.main, x.also);
+    figure.replaceChildren(v.canvas); v.play(null); v.show(x.main, x.also);
     v.look(x.main[0] === 'side' ? -0.8 : BACK.includes(x.main[0]) ? Math.PI - 0.35 : -0.35);
     turn.replaceChildren(btn('Front', 'quiet', () => v.face(false)), btn('Back', 'quiet', () => v.face(true)));
   }).catch(() => { figure.textContent = '3D view is not available.'; });
@@ -290,6 +292,53 @@ function infoScreen() {
 }
 const BACK = ['lats', 'upper', 'traps', 'rear', 'lower', 'glutes', 'hams', 'calves', 'triceps'];
 
+/* ---------- tutorial ---------- */
+// step: null plays the full movement, a number repeats that part only.
+function openLesson(name) { lesson = { name, from: view, step: null, last: 0, slow: false, paused: false }; view = 'lesson'; render(); }
+function lessonScreen() {
+  const me = lesson, m = MOVES[me.name], x = GUIDE[me.name], back = btn('‹', 'round', () => { view = me.from; render(); }, { 'aria-label': 'Back' });
+  const head = h('div', { class: 'title' }, back, h('h1', { class: 'fit' }, me.name));
+  if (!m) return h('main', { class: 'guide' }, head, h('p', {}, 'No tutorial for this exercise yet.'));
+  let clock = 0, before = null, heat = .5, shown = '';
+  const figure = h('div', { class: 'figure' }), cue = h('div', { class: 'cue' }), tools = h('div', { class: 'tools' }), words = h('div', { class: 'words', role: 'tabpanel' });
+  const go = step => { me.step = step; if (step != null) me.last = step; clock = 0; shown = ''; paint(); };
+  const tab = (t, on, f) => btn(t, 'tab', f, { role: 'tab', 'aria-selected': String(on) });
+  const tabs = h('div', { class: 'tabs', role: 'tablist' });
+  const paint = () => {
+    const full = me.step == null, s = m.steps[me.step];
+    tabs.replaceChildren(tab('Full steps', full, () => go(null)), tab('Breakdown steps', !full, () => full && go(me.last)));
+    words.replaceChildren(full
+      ? h('ol', { class: 'whole' }, m.steps.map(([t, d], i) => h('li', {}, h('i', { 'aria-hidden': 'true' }, String(i + 1)), h('span', {}, h('b', {}, t + ' '), d))))
+      : h('div', { class: 'part' }, h('div', { class: 'row nums' }, m.steps.map(([t], i) => btn(String(i + 1), 'chip' + (i === me.step ? ' on' : ''), () => go(i), { 'aria-label': `Step ${i + 1}: ${t}`, 'aria-pressed': String(i === me.step) }))),
+        h('h2', {}, s[0]), h('p', {}, s[1]), h('p', { class: 'check' }, h('b', {}, '✓ Check '), s[2])));
+  };
+  body().then(v => {
+    if (!figure.isConnected) return;
+    v.canvas.setAttribute('role', 'img'); v.canvas.setAttribute('aria-label', `3D figure doing ${me.name}`);
+    const frame = now => {
+      const dt = before == null ? 0 : Math.min(60, now - before) / 1000; before = now;
+      if (!me.paused) clock += dt * (me.slow ? .4 : 1);
+      const at = moment(m, me.step, clock), s = solve(along(at.part.path, at.u)), still = at.part.path[0] === at.part.path[at.part.path.length - 1];
+      heat += ((at.part.work || .35) - heat) * Math.min(1, dt * 6);
+      if (shown !== String(at.step)) {
+        shown = String(at.step);
+        cue.textContent = { in: '↓ Breathe in', out: '↑ Breathe out', hold: 'Hold' }[at.part.breath] || 'Get ready';
+        words.querySelectorAll('.whole li').forEach((li, i) => li.classList.toggle('on', i === at.step));
+      }
+      // Turn a still position slowly from side to side, so its shape is easy to see.
+      const sway = me.step != null && still && !v.touched() ? Math.sin(clock * .9) * .45 : 0;
+      return { body: s, gear: m.gear(s), heat, alpha: at.alpha, spin: at.part.spin, sway };
+    };
+    const pause = btn('Pause', 'quiet', () => { me.paused = !me.paused; pause.textContent = me.paused ? 'Play' : 'Pause'; });
+    const slow = btn('Slow', 'quiet', () => { me.slow = !me.slow; slow.textContent = me.slow ? 'Normal speed' : 'Slow'; });
+    pause.textContent = me.paused ? 'Play' : 'Pause'; slow.textContent = me.slow ? 'Normal speed' : 'Slow';
+    tools.replaceChildren(pause, slow, btn('Best angle', 'quiet', () => v.glide(...m.view)));
+    figure.replaceChildren(v.canvas, cue); v.show(x.main, x.also); v.play(stage(m), frame); v.look(...m.view);
+  }).catch(() => { figure.textContent = '3D view is not available.'; });
+  paint();
+  return h('main', { class: 'guide lesson' }, head, figure, tools, tabs, words);
+}
+
 // Shrink a long name until it fits on one line.
 function fitTitle() {
   const el = document.querySelector('.fit'); if (!el) return;
@@ -299,7 +348,7 @@ function fitTitle() {
 function render() {
   if (!S.cfg) view = 'setup';
   if ((view === 'workout' || view === 'finish') && !S.draft) view = 'home';
-  document.getElementById('app').replaceChildren({ setup, home, workout, info: infoScreen, finish: finishScreen }[view]());
+  document.getElementById('app').replaceChildren({ setup, home, workout, info: infoScreen, lesson: lessonScreen, finish: finishScreen }[view]());
   fillSets(); fitTitle();
 }
 

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeGoogle } from './fake-google.mjs';
 import * as L from '../logic.js';
+import { MOVES, parts, moment, stage } from '../moves.js';
+import { solve, along, sub, len, unit, dot } from '../rig.js';
 const T0 = new Date(2026, 11, 28, 18, 0).getTime(), MIN = 60000;
 function boot() { const g = makeGoogle(); g.ctx.createKey(); const key = g.props.APP_KEY; const call = b => JSON.parse(g.post({ key, ...b })); return { g, key, call }; }
 function train(data, id, w = 40, reps) {
@@ -81,3 +83,45 @@ test('guides are complete, short and use real muscles', () => {
   }
 });
 test('offline version matches the files (run node tools/stamp.mjs)', () => assert.equal(stamped(), version()));
+
+/* ---------- tutorials ---------- */
+const frames = (m, f) => parts(m).forEach((p, i) => { for (let u = 0; u <= 1.0001; u += .05) f(solve(along(p.path, u)), i, u, p); });
+test('every exercise has a tutorial with matching steps', () => {
+  assert.deepEqual(Object.keys(MOVES).sort(), Object.keys(GUIDE).sort());
+  for (const [n, m] of Object.entries(MOVES)) {
+    assert.equal(m.steps.length, parts(m).length, n); assert.ok(m.steps.every(s => s.length === 3 && s[1].length <= 105 && s[2].length <= 75), n);
+    assert.ok(stage(m).points.flat().every(Number.isFinite), n);
+  }
+});
+test('bodies stay within human limits and above the floor', () => {
+  for (const [n, m] of Object.entries(MOVES)) frames(m, (s, i, u) => { for (const h of [s.R, s.L]) {
+    const at = `${n} part ${i} at ${u.toFixed(2)}`;
+    assert.ok(h.miss.arm < .012 && h.miss.leg < .012, at + ': cannot reach'); assert.ok(h.elbow <= 145 && h.knee <= 140, `${at}: bent too far ${h.elbow} ${h.knee}`);
+    for (const k of ['E', 'G', 'K', 'A', 'ball']) assert.ok(h[k][1] > 0, `${at}: ${k} below the floor`);
+    assert.ok(m.gear(s).flat(3).every(v => typeof v === 'string' || Number.isFinite(v)), at + ': equipment');
+  } });
+});
+test('movement is smooth: no jumps inside a step or between steps', () => {
+  for (const [n, m] of Object.entries(MOVES)) {
+    let old = null; frames(m, (s, i, u, p) => {
+      const now = [s.R.G, s.R.E, s.R.K, s.R.A, s.crown];
+      if (old && old.spin === p.spin) now.forEach((q, k) => assert.ok(len(sub(q, old.now[k])) < .16, `${n} part ${i} at ${u.toFixed(2)} point ${k}`)); old = { now, spin: p.spin };
+    });
+  }
+});
+test('planted feet do not slide and the form rules hold', () => {
+  const pose = (n, k) => solve(parts(MOVES[n])[{ a: 1, b: 2 }[k]].path[0]), near = (a, b, d, w) => assert.ok(Math.abs(a - b) <= d, `${w}: ${a} vs ${b}`);
+  for (const n of ['Barbell Squat', 'T-Bar Row', 'Barbell Bench Press', 'Barbell Overhead Press', 'Barbell Curl', 'Cable Lat Pullover']) { const a = pose(n, 'a'), b = pose(n, 'b'); assert.ok(len(sub(a.R.A, b.R.A)) < .003, n); }
+  for (const k of ['a', 'b']) { const s = pose('Barbell Squat', k); near(s.at([0, 1.455, -.118])[2], (s.R.A[2] + s.R.ball[2]) / 2, .06, 'squat bar over mid foot'); }
+  const q = pose('Barbell Squat', 'b'); near(q.R.H[1], q.R.K[1], .05, 'thighs level'); assert.ok(q.R.K[0] > .2, 'knees out');
+  for (const n of ['Barbell Bench Press', 'Incline Barbell Press', 'Decline Barbell Press', 'Smith Incline Press']) { const s = pose(n, 'b'); near(s.R.G[2], s.R.E[2], .12, n + ' forearm upright'); near(s.R.G[0], s.R.E[0], .13, n + ' forearm upright');
+    const tuck = Math.acos(dot(unit(sub(s.R.E, s.R.S)), unit(sub(s.pelvis, s.chest)))) * 180 / Math.PI; assert.ok(tuck > 35 && tuck < 68, `${n} elbows ${tuck}`); }
+  for (const n of ['Dumbbell Curl', 'Barbell Curl', 'Dumbbell Hammer Curl', 'Pole Tricep Pushdown', 'EZ Bar Skull Crusher', 'EZ Bar Preacher Curl']) assert.ok(len(sub(pose(n, 'a').R.E, pose(n, 'b').R.E)) < .05, n + ' elbow stays put');
+  for (const n of ['Dumbbell Lateral Raise', 'Cable Lateral Raise']) near(pose(n, 'b').R.E[1], pose(n, 'b').R.S[1], .06, n + ' stops at shoulder height');
+  const o = pose('Barbell Overhead Press', 'b'); near(o.R.G[2], o.crown[2], .06, 'bar over head');
+  for (const n of ['Barbell Bench Press', 'Lat Pulldown', 'Cable Row', 'Cable Row, Wide Elbows', 'T-Bar Row']) assert.ok(pose(n, 'a').R.elbow < 15, n + ' starts with straight arms');
+});
+test('repeating one step shows only that step', () => {
+  for (const m of Object.values(MOVES)) for (let i = 0; i < m.steps.length; i++) for (let t = 0; t < 12; t += .7) assert.equal(moment(m, i, t).step, i);
+  const seen = new Set(); for (let t = 0; t < 14; t += .1) seen.add(moment(MOVES['Barbell Squat'], null, t).step); assert.deepEqual([...seen], [0, 1, 2, 3]);
+});

@@ -1,6 +1,6 @@
 // Opens the app without signal. The version below is set by: node tools/stamp.mjs
-const CACHE = 'gym-25a99cb57c';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'guide.js', 'body.js', 'body.bin', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'gym-8ad84cf813';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'guide.js', 'body.js', 'rig.js', 'moves.js', 'body.bin', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE)
   .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()

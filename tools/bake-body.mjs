@@ -2,6 +2,7 @@
 // The body is a set of soft blobs merged into one skin. Units are metres, y is up, z is forward.
 import { writeFileSync } from 'node:fs';
 import { REGIONS } from '../body.js';
+import { weights } from '../rig.js';
 const ell = (c, r) => ([x, y, z]) => {
   const a = (x - c[0]) / r[0], b = (y - c[1]) / r[1], d = (z - c[2]) / r[2];
   const k0 = Math.hypot(a, b, d), k1 = Math.hypot(a / r[0], b / r[1], d / r[2]);
@@ -17,7 +18,7 @@ const skin = [
   ell([0, 1.29, -.005], [.158, .2, .098]), ell([0, 1.08, 0], [.122, .17, .083]), ell([0, .95, 0], [.15, .11, .098]),
   cap([.05, 1.44, -.01], [.18, 1.41, -.008], .05, .046),
   cap([.2, 1.41, -.005], [.285, 1.14, -.01], .042, .034), cap([.285, 1.14, -.01], [.345, .9, .03], .034, .023),
-  ell([.36, .82, .042], [.021, .062, .034]), cap([.345, .86, .06], [.338, .815, .085], .013, .01),
+  ell([.357, .828, .042], [.027, .04, .036]), cap([.345, .862, .062], [.34, .826, .078], .014, .012),
   cap([.092, .92, 0], [.11, .51, 0], .078, .049), cap([.11, .51, 0], [.115, .08, -.012], .046, .031),
   ell([.122, .038, .05], [.042, .038, .118]), ell([.11, .5, .03], [.036, .045, .03]),
 ];
@@ -83,10 +84,21 @@ for (let k = 1; k < N[2] - 1; k++) for (let j = 1; j < N[1] - 1; j++) for (let i
   if (u !== g[I(i, j, k + 1)] < 0) quad(c(1, 1, 0), c(0, 1, 0), c(0, 0, 0), c(1, 0, 0), !u);
 }
 if (V.length > 65535) throw new Error('Too many points');
-const buf = Buffer.alloc(8 + V.length * 12 + T.length * 2);
+// Smooth the bone weights over the skin, then keep the strongest four.
+let W = V.map(weights);
+for (let pass = 0; pass < 5; pass++) {
+  const sum = W.map(w => w.slice()), n = W.map(() => 1);
+  for (let t = 0; t < T.length; t += 3) for (let e = 0; e < 3; e++) { const a = T[t + e], b = T[t + (e + 1) % 3]; for (let i = 0; i < W[a].length; i++) { sum[a][i] += W[b][i]; sum[b][i] += W[a][i]; } n[a]++; n[b]++; }
+  W = sum.map((w, i) => w.map(x => x / n[i]));
+}
+const SIZE = 20, buf = Buffer.alloc(8 + V.length * SIZE + T.length * 2);
 buf.writeUInt32LE(V.length, 0); buf.writeUInt32LE(T.length, 4);
-V.forEach((v, n) => { const o = 8 + n * 12; for (let m = 0; m < 3; m++) { buf.writeInt16LE(Math.round(v[m] * 10000), o + m * 2); buf.writeInt8(Math.round(v[3 + m] * 127), o + 8 + m); } buf.writeUInt8(v[6], o + 11); });
-T.forEach((t, n) => buf.writeUInt16LE(t, 8 + V.length * 12 + n * 2));
+V.forEach((v, n) => {
+  const o = 8 + n * SIZE; for (let m = 0; m < 3; m++) { buf.writeInt16LE(Math.round(v[m] * 10000), o + m * 2); buf.writeInt8(Math.round(v[3 + m] * 127), o + 8 + m); } buf.writeUInt8(v[6], o + 11);
+  const top = W[n].map((w, i) => [w, i]).sort((a, b) => b[0] - a[0]).slice(0, 4), total = top.reduce((s, t) => s + t[0], 0);
+  top.forEach(([w, i], m) => { buf.writeUInt8(i, o + 12 + m); buf.writeUInt8(Math.round(w / total * 255), o + 16 + m); });
+});
+T.forEach((t, n) => buf.writeUInt16LE(t, 8 + V.length * SIZE + n * 2));
 writeFileSync(new URL('../body.bin', import.meta.url), buf);
 const used = new Set(V.map(v => v[6]));
 console.log(V.length, 'points', T.length / 3, 'triangles', buf.length, 'bytes; empty regions:', REGIONS.filter((_, i) => !used.has(i)));
